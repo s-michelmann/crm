@@ -89,6 +89,8 @@ title(corrcoef(l_test, m_test))
 %%
 figure(777) % Standard regression in M
 
+m_long_c = reshape(m_cone(33:182,33:182,:), 150*150, 9750)'; % make a bit smaller to aid with speed
+
 X = circshift(cell3, -3)';
 X = zscore(X')';
 
@@ -118,6 +120,7 @@ caxis([-10,10])
 daspect([1 1 1])
 
 %% CRM
+
 clear("raw_image")
 
 m_long_c = reshape(m_cone(33:182,33:182,:), 150*150, 9750)'; % make a bit smaller to aid with speed
@@ -138,55 +141,54 @@ cell_activity10 = tdfread("../../data/File256Moff.txt").x0x2D2;
 cell_activity11 = tdfread("../../data/File258Mon.txt").x0x2D2;
 cell_activity12 = tdfread("../../data/File299Mon.txt").x0x2D2;
 
-% X = [cell_activity1, cell_activity2, cell_activity3, cell_activity4, cell_activity5, cell_activity6, cell_activity7];
 
-X = [cell_activity1, cell_activity2, cell_activity3, cell_activity4, cell_activity5, cell_activity6, cell_activity7, cell_activity8, cell_activity9, cell_activity10, cell_activity11, cell_activity12];
+X_all = [cell_activity1, cell_activity2, cell_activity3, cell_activity4, cell_activity5, cell_activity6, cell_activity7, cell_activity8, cell_activity9, cell_activity10, cell_activity11, cell_activity12];
 
-X = circshift(X, -3)';
-X = zscore(X')';
+X_all = circshift(X_all, -3)';
+X_all = zscore(X_all')';
 
 Y = m_long_c(751:9750,:);
 Y = zscore(Y)';
 
-S = X;
+S = X_all;
 T = l_long_c(751:9750,:) + m_long_c(751:9750,:);
 T = zscore(T)';
 
-%
-Cxx = X*X';
+%%
+Cxx = X_all*X_all';
 Cyy = (Y * Y')./9750;
-Cxy = (X * Y')./9750; 
+Cxy = (X_all * Y')./9750; 
 Dxy = (S * T')./9750;
 
+%%
 tic
-gamma = 5*1e-3 * trace(Cyy);
-[w_xCRM, w_yCRM, lambda3, Wxs, Wys, lambdas, corrs] = crm(Cxx, Cyy, Cxy, Dxy, gamma=gamma);
+[w_xCRMRidge, w_yCRMRidge, ~] = crm(Cxx, Cyy, Cxy, Dxy, gamma=10);
 toc
 
 %%
 [dx,dy] = meshgrid(-75:74,-75:74);
 mask = sqrt(dx.^2 + dy.^2)<50;
-im = reshape(w_yCRM(:,1),150,150);
+im = -reshape(w_yCRMRidge(:,1),150,150);
 me = mean(im(mask));
 st = std(im(mask));
-colorloading = (Cyy * w_yCRM);
+colorloading = -(Cyy * w_yCRMRidge);
 c = redblue(256);
 
 %%
 figure(1)
-imagesc((im - me)./st)
-title("0.005 Parvo CRM M in luminance null space")
+imagesc((im-me)./st)
+title("Color weights")
 colormap(c)
 clim([-6,6])
 colorbar;
 daspect([1 1 1])
 
 figure(2),clf;
-bar([1,2,3],[mean(w_xCRM(1:4,1)), mean(w_xCRM(9:12,1)), mean(w_xCRM(5:8,1))])
+bar([1,2,3],[mean(w_xCRMRidge(1:4,1)), mean(w_xCRMRidge(9:12,1)), mean(w_xCRMRidge(5:8,1))])
 hold on;
-scatter([1,1,1,1], w_xCRM(1:4,1))
-scatter([3,3,3,3], w_xCRM(5:8,1))
-scatter([2,2,2,2], w_xCRM(9:12,1))
+scatter([1,1,1,1], w_xCRMRidge(1:4,1))
+scatter([3,3,3,3], w_xCRMRidge(5:8,1))
+scatter([2,2,2,2], w_xCRMRidge(9:12,1))
 ylabel("CRM weight on cells")
 
 figure(3)
@@ -195,6 +197,108 @@ title("loading")
 colorbar;
 daspect([1 1 1])
 
-[h, p] = ttest2(w_xCRM(1:4,1), w_xCRM(5:8,1))
-[h, p] = ttest(w_xCRM(9:12,1))
+[h, p] = ttest2(w_xCRMRidge(1:4,1), w_xCRMRidge(5:8,1))
+[h, p] = ttest(w_xCRMRidge(9:12,1))
 
+%% Crossvalidation
+% 10-fold split across the 9000 aligned samples
+n_samples = size(Y, 2); % 9000
+k_folds = 10;
+block_size = floor(n_samples / k_folds); % 900 per fold
+
+cv_corr_XY = zeros(k_folds, 1);
+cv_corr_ST = zeros(k_folds, 1);
+w_x_folds = cell(k_folds, 1);
+w_y_folds = cell(k_folds, 1);
+
+for fold = 1:k_folds
+    disp(fold)
+    te_start = (fold - 1) * block_size + 1;
+    if fold < k_folds
+        te_end = fold * block_size;
+    else
+        te_end = n_samples;
+    end
+    te_idx = te_start:te_end;
+    tr_idx = setdiff(1:n_samples, te_idx);
+
+    X_tr = X_all(:, tr_idx);
+    Y_tr = Y(:, tr_idx);
+    S_tr = S(:, tr_idx);
+    T_tr = T(:, tr_idx);
+
+    X_te = X_all(:, te_idx);
+    Y_te = Y(:, te_idx);
+    S_te = S(:, te_idx);
+    T_te = T(:, te_idx);
+
+    n_tr = numel(tr_idx);
+    Cxx = (X_tr * X_tr') ./ n_tr;
+    Cyy = (Y_tr * Y_tr') ./ n_tr;
+    Cxy = (X_tr * Y_tr') ./ n_tr;
+    Dxy = (S_tr * T_tr') ./ n_tr;
+
+    [w_xCRMRidge, w_yCRMRidge, ~] = crm(Cxx, Cyy, Cxy, Dxy, gamma=1);
+    w_x_folds{fold} = w_xCRMRidge;
+    w_y_folds{fold} = w_yCRMRidge;
+
+    % Held-out evaluation via projected canonical variates
+    proj_x_te = (w_xCRMRidge' * X_te)';
+    proj_y_te = (w_yCRMRidge' * Y_te)';
+    proj_s_te = (w_xCRMRidge' * S_te)';
+    proj_t_te = (w_yCRMRidge' * T_te)';
+
+    c_xy = corr(proj_x_te, proj_y_te);
+    c_st = corr(proj_s_te, proj_t_te);
+    cv_corr_XY(fold) = c_xy(1, 1);
+    cv_corr_ST(fold) = c_st(1, 1);
+end
+
+fprintf("Mean held-out XY correlation: %.4f (SD %.4f)\n", mean(cv_corr_XY), std(cv_corr_XY));
+fprintf("Mean held-out ST correlation: %.4f (SD %.4f)\n", mean(cv_corr_ST), std(cv_corr_ST));
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Best gamma?
+close all;
+
+gammas = [1, 10, 100, 1000, 10000, 100000, 1000000];
+n_gammas = length(gammas);
+n_boot = 1000; % Number of bootstrap samples
+
+% Preallocate arrays for plotting
+log_g = log10(gammas);
+mean_XY = zeros(1, n_gammas);
+ci_XY   = zeros(2, n_gammas);
+
+mean_ST = zeros(1, n_gammas);
+ci_ST   = zeros(2, n_gammas);
+
+for i = 1:n_gammas
+    name = ['gamma' num2str(gammas(i)) '.mat'];
+    load(name, 'cv_corr_XY', 'cv_corr_ST');
+    
+    cv_corr_XY = cv_corr_XY(:);
+    cv_corr_ST = cv_corr_ST(:);
+    
+    cv_corr_XY(6) = []; % THINK ABOUT THIS
+    cv_corr_ST(6) = [];
+
+    mean_XY(i) = median(cv_corr_XY);
+    mean_ST(i) = median(cv_corr_ST);
+    
+    ci_XY(:, i) = bootci(n_boot, {@median, cv_corr_XY}, 'Alpha', 0.10);
+    ci_ST(:, i) = bootci(n_boot, {@median, cv_corr_ST}, 'Alpha', 0.10);
+    
+    signrank(cv_corr_XY, 0, Tail="right")
+
+end
+
+figure(1),clf,hold on;
+errorbar(log_g, mean_XY, mean_XY - ci_XY(1, :), ci_XY(2, :) - mean_XY, 'bo-', 'LineWidth', 1.5, 'CapSize', 8, 'DisplayName', 'XY');
+errorbar(log_g, mean_ST, mean_ST - ci_ST(1, :), ci_ST(2, :) - mean_ST, 'ro-', 'LineWidth', 1.5, 'CapSize', 8, 'DisplayName', 'ST');
+plot([0, 6], [0, 0], 'k--', 'HandleVisibility', 'off');
+xlabel('log_{10}(\gamma)');
+ylabel('Cross-validated Correlation');
+legend('Location', 'best');
+xlim([-1,7])
+ylim([-0.15,0.15])
