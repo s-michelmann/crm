@@ -2,9 +2,7 @@
 
 %% Plot example frames
 
-load('matlab_flowershow_rawdic.mat')
-load('matlab_flowershow_m.mat')
-load('matlab_flowershow_l.mat')
+load('flowershow.mat')
 
 %%
 frameid = 1999;
@@ -31,7 +29,6 @@ colormap("parula")
 freezeColors;
 caxis([0,4])
 
-
 subplot(2,3,5)
 imagesc((l_cone(:,:,frameid)+m_cone(:,:,frameid))/2)
 daspect([1 1 1])
@@ -55,9 +52,9 @@ cell2 = tdfread("../../data/File130Gn.txt").x0x2D2;
 cell3 = tdfread("../../data/File258Mon.txt").x0x2D2;
 
 dt = 1000./150; % in units ms.
-shift = 0;
+shift = -3;
 
-time_cell = (0:length(cell1)-1)*dt + 5000 - shift*6.66;
+time_cell = (0:length(cell1)-1)*dt + 5000 + shift*6.66; %% 3 frames at 150fps latency
  
 figure(1),clf;
 plot(time_cell, 0 + cell1'./std(cell1), 'k')
@@ -91,14 +88,14 @@ figure(777) % Standard regression in M
 
 m_long_c = reshape(m_cone(33:182,33:182,:), 150*150, 9750)'; % make a bit smaller to aid with speed
 
-X = circshift(cell3, -3)';
+X = circshift(cell3, -3)'; % latency is 3 frames; so just shift with the null around it.
 X = zscore(X')';
 
 Y = m_long_c(751:9750,:);
 Y = zscore(Y)';
 
-Cyy = (Y * Y')./9750;
-Cxy = (X * Y')./9750; 
+Cyy = (Y * Y')./9000;
+Cxy = (X * Y')./9000; 
 lambda_ridge = 1e-2 * trace(Cyy);
 
 Cyy_inv = inv(Cyy + lambda_ridge * eye(size(Cyy)));
@@ -119,12 +116,10 @@ colormap(c)
 caxis([-10,10])
 daspect([1 1 1])
 
+
 %% CRM
 
 clear("raw_image")
-
-m_long_c = reshape(m_cone(33:182,33:182,:), 150*150, 9750)'; % make a bit smaller to aid with speed
-l_long_c = reshape(l_cone(33:182,33:182,:), 150*150, 9750)';
 
 cell_activity1 = tdfread("../../data/File110Ron.txt").x0x2D2;
 cell_activity2 = tdfread("../../data/File167Ron.txt").x0x2D2; 
@@ -141,31 +136,37 @@ cell_activity10 = tdfread("../../data/File256Moff.txt").x0x2D2;
 cell_activity11 = tdfread("../../data/File258Mon.txt").x0x2D2;
 cell_activity12 = tdfread("../../data/File299Mon.txt").x0x2D2;
 
-
 X_all = [cell_activity1, cell_activity2, cell_activity3, cell_activity4, cell_activity5, cell_activity6, cell_activity7, cell_activity8, cell_activity9, cell_activity10, cell_activity11, cell_activity12];
 
 X_all = circshift(X_all, -3)';
 X_all = zscore(X_all')';
 
-Y = m_long_c(751:9750,:);
+m_long_c = reshape(m_cone(33:182,33:182,:), 150*150, 9750)'; % make a bit smaller to aid with speed
+l_long_c = reshape(l_cone(33:182,33:182,:), 150*150, 9750)';
+
+flag = ones(9750,1);
+flag(1:750)=0;
+flag = flag == 1;
+
+Y = m_long_c(flag,:);
 Y = zscore(Y)';
 
 S = X_all;
-T = l_long_c(751:9750,:) + m_long_c(751:9750,:);
+T = l_long_c(flag,:);
 T = zscore(T)';
 
-%%
-Cxx = X_all*X_all';
-Cyy = (Y * Y')./9750;
-Cxy = (X_all * Y')./9750; 
-Dxy = (S * T')./9750;
 
-%%
+%% CRM
 tic
-[w_xCRMRidge, w_yCRMRidge, ~] = crm(Cxx, Cyy, Cxy, Dxy, gamma=10);
+
+Cxx = X_all*X_all';
+Cyy = (Y * Y')./sum(flag);
+Cxy = (X_all * Y')./sum(flag); 
+Dxy = (S * T')./sum(flag);
+
+[w_xCRMRidge, w_yCRMRidge, ~] = crm(Cxx, Cyy, Cxy, Dxy, gamma=100);
 toc
 
-%%
 [dx,dy] = meshgrid(-75:74,-75:74);
 mask = sqrt(dx.^2 + dy.^2)<50;
 im = -reshape(w_yCRMRidge(:,1),150,150);
@@ -201,8 +202,8 @@ daspect([1 1 1])
 [h, p] = ttest(w_xCRMRidge(9:12,1))
 
 %% Crossvalidation
-% 10-fold split across the 9000 aligned samples
-n_samples = size(Y, 2); % 9000
+% 10-fold split across the frames
+n_samples = size(Y, 2); % 
 k_folds = 10;
 block_size = floor(n_samples / k_folds); % 900 per fold
 
@@ -238,7 +239,7 @@ for fold = 1:k_folds
     Cxy = (X_tr * Y_tr') ./ n_tr;
     Dxy = (S_tr * T_tr') ./ n_tr;
 
-    [w_xCRMRidge, w_yCRMRidge, ~] = crm(Cxx, Cyy, Cxy, Dxy, gamma=1);
+    [w_xCRMRidge, w_yCRMRidge, ~] = crm(Cxx, Cyy, Cxy, Dxy, gamma=1000);
     w_x_folds{fold} = w_xCRMRidge;
     w_y_folds{fold} = w_yCRMRidge;
 
@@ -252,16 +253,24 @@ for fold = 1:k_folds
     c_st = corr(proj_s_te, proj_t_te);
     cv_corr_XY(fold) = c_xy(1, 1);
     cv_corr_ST(fold) = c_st(1, 1);
+    disp([fold, c_xy])
 end
 
-fprintf("Mean held-out XY correlation: %.4f (SD %.4f)\n", mean(cv_corr_XY), std(cv_corr_XY));
-fprintf("Mean held-out ST correlation: %.4f (SD %.4f)\n", mean(cv_corr_ST), std(cv_corr_ST));
+n_boot = 1000;
+median_XY = median(cv_corr_XY);
+median_ST = median(cv_corr_ST);
+ci_XY = bootci(n_boot, {@median, cv_corr_XY}, 'Alpha', 0.05);
+ci_ST = bootci(n_boot, {@median, cv_corr_ST}, 'Alpha', 0.05);
+
+fprintf("Median held-out XY correlation: %.4f (CI %.4f, %.4f), p=%.4f\n", median_XY, ci_XY(1), ci_XY(2), signrank(cv_corr_XY));
+fprintf("Median held-out ST correlation: %.4f (CI %.4f, %.4f), p=%.4f\n", median_ST, ci_ST(1), ci_ST(2), signrank(median_ST));
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Best gamma?
-close all;
+% close all;
 
-gammas = [1, 10, 100, 1000, 10000, 100000, 1000000];
+gammas = [0.0001, 0.01, 1, 10, 100, 1000, 10000, 1000000];
+
 n_gammas = length(gammas);
 n_boot = 1000; % Number of bootstrap samples
 
@@ -279,26 +288,20 @@ for i = 1:n_gammas
     
     cv_corr_XY = cv_corr_XY(:);
     cv_corr_ST = cv_corr_ST(:);
-    
-    cv_corr_XY(6) = []; % THINK ABOUT THIS
-    cv_corr_ST(6) = [];
 
     mean_XY(i) = median(cv_corr_XY);
     mean_ST(i) = median(cv_corr_ST);
     
-    ci_XY(:, i) = bootci(n_boot, {@median, cv_corr_XY}, 'Alpha', 0.10);
-    ci_ST(:, i) = bootci(n_boot, {@median, cv_corr_ST}, 'Alpha', 0.10);
-    
-    signrank(cv_corr_XY, 0, Tail="right")
-
+    ci_XY(:, i) = bootci(n_boot, {@median, cv_corr_XY}, 'Alpha', 0.32);
+    ci_ST(:, i) = bootci(n_boot, {@median, cv_corr_ST}, 'Alpha', 0.32);
 end
 
-figure(1),clf,hold on;
+figure(4),clf,hold on;
 errorbar(log_g, mean_XY, mean_XY - ci_XY(1, :), ci_XY(2, :) - mean_XY, 'bo-', 'LineWidth', 1.5, 'CapSize', 8, 'DisplayName', 'XY');
 errorbar(log_g, mean_ST, mean_ST - ci_ST(1, :), ci_ST(2, :) - mean_ST, 'ro-', 'LineWidth', 1.5, 'CapSize', 8, 'DisplayName', 'ST');
-plot([0, 6], [0, 0], 'k--', 'HandleVisibility', 'off');
+plot([-6, 6], [0, 0], 'k--', 'HandleVisibility', 'off');
 xlabel('log_{10}(\gamma)');
-ylabel('Cross-validated Correlation');
+ylabel('10x Cross-validated Correlation; 68% CI');
 legend('Location', 'best');
-xlim([-1,7])
-ylim([-0.15,0.15])
+xlim([-5,7])
+ylim([-0.3,0.3])

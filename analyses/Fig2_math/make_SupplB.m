@@ -16,7 +16,7 @@ A0 = 2; % Dominating signal over the representation of interest.
 for i = 1:N
     if min(abs(sig_idx-i)) == 0
         X(i, :) = X(i,:) + hidden_signal + 0.6*randn(1, T);
-        Y(i, :) = Y(i, :) + hidden_signal + 0.6*randn(1, T);
+        Y(i, :) = Y(i,:) + hidden_signal + 0.6*randn(1, T);
     else
         X(i,:) = X(i,:) + A0*sin(fnoise*t); 
         Y(i,:) = Y(i,:) + A0*sin(fnoise*t);
@@ -62,6 +62,7 @@ xlim([0,1000])
 legend('Data A', 'Data B', 'Representation of interest', 'Location','northwest')
 ax = gca;
 box(ax,'off')
+ylim([-0.05, 0.05])
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 subplot(2,3,2) % Ridge Regularized CRM
@@ -85,6 +86,7 @@ plot(-hidden_signal*std(X'*w_xCRMRidge),'k-.', 'LineWidth', 2)
 xlim([0,1000])
 ax = gca;
 box(ax,'off')
+ylim([-0.05, 0.05])
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 subplot(2,3,3) % Sparse CRM
@@ -109,3 +111,4 @@ plot(-hidden_signal*std(X'*w_xCRMSparse),'k-.', 'LineWidth', 2)
 xlim([0,1000])
 ax = gca;
 box(ax,'off')
+ylim([-0.05, 0.05])
