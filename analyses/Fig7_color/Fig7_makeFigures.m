@@ -2,7 +2,7 @@
 
 %% Plot example frames
 
-load('flowershow.mat')
+load(['flowershow.mat'])
 
 %%
 frameid = 1999;
@@ -155,7 +155,6 @@ S = X_all;
 T = l_long_c(flag,:);
 T = zscore(T)';
 
-
 %% CRM
 tic
 
@@ -169,10 +168,10 @@ toc
 
 [dx,dy] = meshgrid(-75:74,-75:74);
 mask = sqrt(dx.^2 + dy.^2)<50;
-im = -reshape(w_yCRMRidge(:,1),150,150);
+im = reshape(w_yCRMRidge(:,1),150,150);
 me = mean(im(mask));
 st = std(im(mask));
-colorloading = -(Cyy * w_yCRMRidge);
+colorloading = (Cyy * w_yCRMRidge);
 c = redblue(256);
 
 %%
@@ -197,9 +196,16 @@ imagesc(reshape(colorloading,150,150))
 title("loading")
 colorbar;
 daspect([1 1 1])
+clim([0,0.8])
 
+ % pairwise t
 [h, p] = ttest2(w_xCRMRidge(1:4,1), w_xCRMRidge(5:8,1))
 [h, p] = ttest(w_xCRMRidge(9:12,1))
+
+
+% Run one-way ANOVA (requires Statistics and Machine Learning Toolbox)
+Y = [w_xCRMRidge(1:4, 1), w_xCRMRidge(9:12, 1), w_xCRMRidge(5:8, 1)];
+[p, tbl, stats] = anova1(Y);
 
 %% Crossvalidation
 % 10-fold split across the frames
