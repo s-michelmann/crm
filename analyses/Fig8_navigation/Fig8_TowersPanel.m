@@ -1,40 +1,20 @@
 
-% close all;
-% clear all;
+close all;
+clear all;
 
 load('../../data/E65.mat') % a struct with data & behavior
 
-
 behavioralVariables = nic_output.behavioralVariables;
 trialn = behavioralVariables.Trial;
-%trials_use = unique(trialn); % use all trials
-trials_use = [9,12,13,14,15,16,17,18,19,20,21,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,46,47,48,49,50,51,53,55,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,117,118,119,120,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,189,190,191,192,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210];
+trials_use = unique(trialn); % get the unique trial IDs
 
 ROIactivities = nic_output.ROIactivities;
 [T,N] = size(ROIactivities);
 neural_data_all = double(ROIactivities( ismember(trialn, trials_use), :));
 
-% Set rng() and load data
-
 Datarange    = nansum(neural_data_all,2)>0;
-Neurons      = nansum(neural_data_all,1)>1;
+Neurons      = nansum(neural_data_all,1)>0;
 neural_data  = neural_data_all(Datarange, Neurons)';
-
-behavioral_data = [behavioralVariables.Position(Datarange), ...
-    behavioralVariables.Position_X(Datarange), ...
-    behavioralVariables.Evidence(Datarange), ...
-    behavioralVariables.Velocity(Datarange), ...
-    behavioralVariables.Yvelocity(Datarange), ...
-    behavioralVariables.Xvelocity(Datarange), ...
-    behavioralVariables.Time(Datarange), ...
-    behavioralVariables.ViewAngle(Datarange),...
-    behavioralVariables.Choice(Datarange),...
-    behavioralVariables.EvidenceL(Datarange),...
-    behavioralVariables.TrialType(Datarange),...
-    behavioralVariables.Collision(Datarange),...
-    behavioralVariables.NumberOfCues(Datarange),...
-    behavioralVariables.NearestCueType(Datarange),...
-    behavioralVariables.EvidenceR(Datarange)]';
 
 behavioral_data = [behavioralVariables.Position(Datarange), ...
     behavioralVariables.Position_X(Datarange), ...
@@ -43,23 +23,17 @@ behavioral_data = [behavioralVariables.Position(Datarange), ...
     behavioralVariables.EvidenceL(Datarange), ...
     behavioralVariables.NumberOfCues(Datarange)]';
 
-corr = behavioralVariables.Choice(Datarange) == behavioralVariables.TrialType(Datarange);
-error = behavioralVariables.Choice(Datarange) ~= behavioralVariables.TrialType(Datarange);
+flag1 = (behavioralVariables.Choice(Datarange) == behavioralVariables.TrialType(Datarange));% & (behavioralVariables.MazeID(Datarange) == 11);
+flag2 = (behavioralVariables.Choice(Datarange) ~= behavioralVariables.TrialType(Datarange));% & (behavioralVariables.MazeID(Datarange) == 11);
 
-
-flag1 = corr;
-flag2 = error;
-
-X = neural_data(:,flag1);
+X = neural_data(:,flag1);      % neural | correct trials
 X = zscore(X')';
-
-Y = behavioral_data(:, flag1);
+Y = behavioral_data(:, flag1); % behavior | correct trials
 Y = zscore(Y')';
 
-S = neural_data(:, flag2);
+S = neural_data(:, flag2);      % neural | error trials
 S = zscore(S')';
-
-T = behavioral_data(:, flag2);
+T = behavioral_data(:, flag2);  % behavior | error trials
 T = zscore(T')';
 
 Cxy = X*Y';
@@ -67,22 +41,15 @@ Cxx = X*X';
 Cyy = Y*Y';
 Dxy = S*T';
 
-tic
-gamma = 0.01 * trace(Cyy);
+gamma = 1000;
 [w_xCRM, w_yCRM, lambda3, Wxs, Wys, lambdas, corrs] = crm(Cxx, Cyy, Cxy, Dxy, gamma=gamma);
 [w_xCCA, w_yCCA, lambda3, Wxs, Wys, lambdas, corrs] = crm(Cxx, Cyy, Cxy, 0*Dxy, gamma=gamma);
-toc
 
-% Analysis
 
+%% Plots
 posy = behavioral_data(1,:);
 posx = behavioral_data(2,:);
 evi  = behavioral_data(3,:);
-
-corrcoef(w_xCRM'*X, w_yCRM'*Y)
-corrcoef(w_xCRM'*S, w_yCRM'*T)
-corrcoef(w_xCCA'*X, w_yCCA'*Y)
-corrcoef(w_xCCA'*S, w_yCCA'*T)
 
 c = redblue(256);
 
@@ -122,7 +89,6 @@ colorbar;
 title("CRM (unique to accumulation)")
 hold on;
 plot([200, 200], [-20, 20], 'k--')
-
 
 [counts, edges, bin_indices] = histcounts(posy,20);
 
@@ -182,18 +148,82 @@ title("crm")
 colorbar;
 
 
-%%
+%% Example neural data
 
-figure(2)
-imagesc(neural_data(1:50,1010:1100))
-caxis([0,2.5])
-colorbar;
+% figure(2)
+% imagesc(neural_data(1:50,1010:1100))
+% caxis([0,2.5])
+% colorbar;
 
-%% Stats
+%% Stats - measure correlation and constraint 10x crossvalidated
 
+k_folds = 6; % Chosen so that not less <300 frames in test ST; i.e. ~10 seconds of 30fps imaging data
+n_boot = 1000;
 
-corrcoef(w_xCRM, w_xCCA)
+n_xy = size(Y, 2);
+n_st = size(T, 2);
+block_size_xy = floor(n_xy / k_folds);
+block_size_st = floor(n_st / k_folds);
 
-corrcoef(Cxx * w_xCRM, Cxx * w_xCCA)
+for fold = 1:k_folds
+    % Blocked test/train indices for (X, Y)
+    te_start_xy = (fold - 1) * block_size_xy + 1;
+    if fold < k_folds
+        te_end_xy = fold * block_size_xy;
+    else
+        te_end_xy = n_xy;
+    end
+    te_idx_xy = te_start_xy:te_end_xy;
+    tr_idx_xy = setdiff(1:n_xy, te_idx_xy);
 
-corrcoef(w_xCRM'*neural_data, w_xCCA'*neural_data)
+    % Blocked test/train indices for (S, T)
+    te_start_st = (fold - 1) * block_size_st + 1;
+    if fold < k_folds
+        te_end_st = fold * block_size_st;
+    else
+        te_end_st = n_st;
+    end
+    te_idx_st = te_start_st:te_end_st;
+    tr_idx_st = setdiff(1:n_st, te_idx_st);
+
+    X_tr = X(:, tr_idx_xy);
+    Y_tr = Y(:, tr_idx_xy);
+    S_tr = S(:, tr_idx_st);
+    T_tr = T(:, tr_idx_st);
+
+    X_te = X(:, te_idx_xy);
+    Y_te = Y(:, te_idx_xy);
+    S_te = S(:, te_idx_st);
+    T_te = T(:, te_idx_st);
+
+    n_tr_xy = length(tr_idx_xy);
+    n_tr_st = length(tr_idx_st);
+
+    Cxx = (X_tr * X_tr') ./ n_tr_xy;
+    Cyy = (Y_tr * Y_tr') ./ n_tr_xy;
+    Cxy = (X_tr * Y_tr') ./ n_tr_xy;
+    Dxy = (S_tr * T_tr') ./ n_tr_st;
+
+    [w_xCRMRidge, w_yCRMRidge, ~] = crm(Cxx, Cyy, Cxy, Dxy, gamma=gamma);
+    w_x_folds{fold} = w_xCRMRidge;
+    w_y_folds{fold} = w_yCRMRidge;
+
+    % Held-out evaluation via projected canonical variates
+    proj_x_te = (w_xCRMRidge' * X_te)';
+    proj_y_te = (w_yCRMRidge' * Y_te)';
+    proj_s_te = (w_xCRMRidge' * S_te)';
+    proj_t_te = (w_yCRMRidge' * T_te)';
+
+    c_xy = corrcoef(proj_x_te, proj_y_te);
+    c_st = corrcoef(proj_s_te, proj_t_te);
+    cv_corr_XY(fold) = c_xy(1, 2);
+    cv_corr_ST(fold) = c_st(1, 2);
+end
+
+ci_XY = bootci(n_boot, {@mean, cv_corr_XY}, 'Alpha', 0.05);
+ci_ST = bootci(n_boot, {@mean, cv_corr_ST}, 'Alpha', 0.05);
+
+fprintf("Median held-out XY correlation: %.4f (CI %.4f, %.4f), p=%.4f\n", ...
+     mean(cv_corr_XY), ci_XY(1), ci_XY(2), signrank(cv_corr_XY));
+fprintf("Median held-out ST correlation: %.4f (CI %.4f, %.4f), p=%.4f\n", ...
+     mean(cv_corr_ST), ci_ST(1), ci_ST(2), signrank(cv_corr_ST));
