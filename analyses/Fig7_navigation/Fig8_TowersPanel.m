@@ -142,7 +142,7 @@ for i = 1:num_bins
 end
 errorbar(edges, crm_medians, err_lower, err_upper, 'ro-', 'LineWidth', 1.5, 'MarkerFaceColor', 'r')
 xlim([0,300])
-ylim([-1e-5, 1e-4])
+ylim([-1e-5, 1.5e-4])
 plot([0,300],[0,0],'k--')
 title("crm")
 colorbar;
@@ -157,7 +157,7 @@ colorbar;
 
 %% Stats - measure correlation and constraint 10x crossvalidated
 
-k_folds = 6; % Chosen so that not less <300 frames in test ST; i.e. ~10 seconds of 30fps imaging data
+k_folds = 6; % Usually, I do 10, but chosen so that not less <300 frames in test ST; i.e. ~10 seconds of 30fps imaging data.
 n_boot = 1000;
 
 n_xy = size(Y, 2);
